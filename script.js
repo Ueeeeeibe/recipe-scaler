@@ -21,20 +21,46 @@ function formatNumber(value) {
   return String(Math.round(value * 100) / 100);
 }
 
+// 分量を表す数字のパターン（上から順に、先に当てはまったものを使う）
+//   1. 帯分数：「1と1/2」  → whole=1, num=1, den=2
+//   2. 分数　：「1/2」     → num=1, den=2
+//   3. 数字　：「2」「1.5」 → plain="2"
+const QUANTITY_PATTERN =
+  /(?<whole>\d+)\s*と\s*(?<num>\d+)\s*\/\s*(?<den>\d+)|(?<num2>\d+)\s*\/\s*(?<den2>\d+)|(?<plain>\d+(?:\.\d+)?)/;
+
+// 見つかった数字のパターンを、計算できる数値に直す
+// 分母が0のときは計算できないので null を返す
+function toNumber(groups) {
+  if (groups.plain !== undefined) {
+    return Number(groups.plain);
+  }
+  const whole = Number(groups.whole ?? 0);
+  const num = Number(groups.num ?? groups.num2);
+  const den = Number(groups.den ?? groups.den2);
+  if (den === 0) {
+    return null;
+  }
+  return whole + num / den;
+}
+
 // 1行分の材料を変換する
-// 最初に出てくる数字だけを「× 倍率」で置き換える
+// 最初に出てくる分量（数字・分数・帯分数）だけを「× 倍率」で置き換える
 // 戻り値：{ text: 表示する文字, note: 変換できなかった理由（変換できたときは null） }
 function scaleLine(line, ratio) {
   const text = toHalfWidth(line);
+  const match = text.match(QUANTITY_PATTERN);
 
-  // 分数（1/2 など）はまだ対応していないので、元のまま返して理由を付ける
-  if (/\d\s*\/\s*\d/.test(text)) {
-    return { text: line, note: "分数は未対応のため、元の分量のままです" };
+  // 数字が見つからない行（少々・適量など）は、もともと変換不要なので印は付けない
+  if (!match) {
+    return { text: line, note: null };
   }
 
-  // 数字が見つからない行（少々・適量など）は replace しても変わらない
-  // もともと変換不要なので、印は付けない
-  const scaled = text.replace(/\d+(\.\d+)?/, (num) => formatNumber(Number(num) * ratio));
+  const value = toNumber(match.groups);
+  if (value === null) {
+    return { text: line, note: "分母が0のため、元の分量のままです" };
+  }
+
+  const scaled = text.replace(match[0], formatNumber(value * ratio));
   return { text: scaled, note: null };
 }
 
