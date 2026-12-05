@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <!-- スマホの画面幅に合わせて表示する設定 -->
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>レシピ人数変換</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <h1>レシピ人数変換</h1>
+
+    <label for="ingredients">材料を貼り付け</label>
+    <textarea id="ingredients" rows="8" placeholder="例：&#10;卵 2個&#10;砂糖 大さじ1&#10;塩 少々"></textarea>
+
+    <button id="show-button" type="button">表示する</button>
+
+    <h2>材料</h2>
+    <ul id="result"></ul>
+  </main>
+
+  <script src="script.js"></script>
+</body>
+</html>
