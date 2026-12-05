@@ -14,7 +14,19 @@
     <label for="ingredients">材料を貼り付け</label>
     <textarea id="ingredients" rows="8" placeholder="例：&#10;卵 2個&#10;砂糖 大さじ1&#10;塩 少々"></textarea>
 
-    <button id="show-button" type="button">表示する</button>
+    <div class="servings">
+      <div>
+        <label for="original-servings">元の人数</label>
+        <input id="original-servings" type="number" inputmode="decimal" min="0" step="any" value="4">
+      </div>
+      <div>
+        <label for="target-servings">作りたい人数</label>
+        <input id="target-servings" type="number" inputmode="decimal" min="0" step="any" value="2">
+      </div>
+    </div>
+
+    <button id="show-button" type="button">変換する</button>
+    <p id="error" class="error"></p>
 
     <h2>材料</h2>
     <ul id="result"></ul>

@@ -36,6 +36,29 @@ textarea {
   font-size: 16px; /* 16px未満だとiPhoneで入力時に画面が拡大されてしまう */
 }
 
+/* 人数入力：2つを横に並べる */
+.servings {
+  display: flex;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.servings > div {
+  flex: 1;
+}
+
+input[type="number"] {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px;
+  font-size: 16px;
+}
+
+.error {
+  color: #c62828;
+  margin: 8px 0 0;
+}
+
 /* ボタン：料理中でも押しやすい大きさ */
 button {
   width: 100%;
