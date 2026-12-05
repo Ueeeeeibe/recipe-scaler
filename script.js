@@ -21,12 +21,13 @@ function formatNumber(value) {
   return String(Math.round(value * 100) / 100);
 }
 
-// 分量を表す数字のパターン（上から順に、先に当てはまったものを使う）
+// 分量を表す数字のパターン（左から順に、先に当てはまったものを使う）
+// 末尾の g は「行の中のすべてを探す」という意味
 //   1. 帯分数：「1と1/2」  → whole=1, num=1, den=2
 //   2. 分数　：「1/2」     → num=1, den=2
 //   3. 数字　：「2」「1.5」 → plain="2"
 const QUANTITY_PATTERN =
-  /(?<whole>\d+)\s*と\s*(?<num>\d+)\s*\/\s*(?<den>\d+)|(?<num2>\d+)\s*\/\s*(?<den2>\d+)|(?<plain>\d+(?:\.\d+)?)/;
+  /(?<whole>\d+)\s*と\s*(?<num>\d+)\s*\/\s*(?<den>\d+)|(?<num2>\d+)\s*\/\s*(?<den2>\d+)|(?<plain>\d+(?:\.\d+)?)/g;
 
 // 見つかった数字のパターンを、計算できる数値に直す
 // 分母が0のときは計算できないので null を返す
@@ -44,23 +45,29 @@ function toNumber(groups) {
 }
 
 // 1行分の材料を変換する
-// 最初に出てくる分量（数字・分数・帯分数）だけを「× 倍率」で置き換える
+// 行の中のすべての分量（数字・分数・帯分数）を「× 倍率」で置き換える
+// 例：「1/4個（300g）」→ 両方の数字を変換する
 // 戻り値：{ text: 表示する文字, note: 変換できなかった理由（変換できたときは null） }
 function scaleLine(line, ratio) {
   const text = toHalfWidth(line);
-  const match = text.match(QUANTITY_PATTERN);
+  const matches = [...text.matchAll(QUANTITY_PATTERN)];
 
   // 数字が見つからない行（少々・適量など）は、もともと変換不要なので印は付けない
-  if (!match) {
+  if (matches.length === 0) {
     return { text: line, note: null };
   }
 
-  const value = toNumber(match.groups);
-  if (value === null) {
+  // 1つでも計算できない分量（分母が0）があれば、行全体を元のままにする
+  // 一部だけ変換すると、どれが変わったのか分かりにくくなるため
+  if (matches.some((match) => toNumber(match.groups) === null)) {
     return { text: line, note: "分母が0のため、元の分量のままです" };
   }
 
-  const scaled = text.replace(match[0], formatNumber(value * ratio));
+  // replace の最後の引数には、見つかった部分の名前付きグループが入る
+  const scaled = text.replace(QUANTITY_PATTERN, (...args) => {
+    const groups = args[args.length - 1];
+    return formatNumber(toNumber(groups) * ratio);
+  });
   return { text: scaled, note: null };
 }
 
