@@ -80,3 +80,17 @@ button {
   padding: 8px 0;
   border-bottom: 1px solid #ddd;
 }
+
+/* 変換できなかった行：背景色と左の線で目立たせる */
+#result li.unconverted {
+  padding-left: 8px;
+  background: #fff4e5;
+  border-left: 4px solid #f0a020;
+}
+
+/* 理由の説明：材料名の下に小さく表示する */
+#result .note {
+  display: block;
+  font-size: 0.85rem;
+  color: #8a5a00;
+}
