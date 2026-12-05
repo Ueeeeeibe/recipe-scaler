@@ -6,11 +6,11 @@ const showButton = document.getElementById("show-button");
 const errorMessage = document.getElementById("error");
 const resultList = document.getElementById("result");
 
-// 全角数字（０〜９）・全角ピリオド（．）・全角スラッシュ（／）を半角に直す
-// レシピサイトでは「卵２個」「１／２本」のように全角で書かれていることが多いため
+// 全角の数字・英字（０〜９、Ａ〜ｚ）・ピリオド（．）・スラッシュ（／）を半角に直す
+// レシピサイトでは「卵２個」「１／２本」「１００ｇ」のように全角で書かれていることが多いため
 function toHalfWidth(text) {
   return text
-    .replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/[０-９Ａ-Ｚａ-ｚ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
     .replace(/．/g, ".")
     .replace(/／/g, "/");
 }
@@ -21,13 +21,117 @@ function formatNumber(value) {
   return String(Math.round(value * 100) / 100);
 }
 
-// 分量を表す数字のパターン（左から順に、先に当てはまったものを使う）
-// 末尾の g は「行の中のすべてを探す」という意味
-//   1. 帯分数：「1と1/2」  → whole=1, num=1, den=2
-//   2. 分数　：「1/2」     → num=1, den=2
-//   3. 数字　：「2」「1.5」 → plain="2"
+// ===== 使いやすい量に丸める =====
+
+// 整数と分数の文字をつなげる（例：1 と "1/2" → "1と1/2"、0 と "1/4" → "1/4"、2 と "" → "2"）
+function joinWholeAndFraction(whole, fraction) {
+  if (fraction === "") return String(whole);
+  if (whole === 0) return fraction;
+  return `${whole}と${fraction}`;
+}
+
+// 「1/4 が quarters 個」を文字にする（例：6 → "1と1/2"、1 → "1/4"）
+function quarterText(quarters) {
+  const whole = Math.floor(quarters / 4);
+  const fraction = ["", "1/4", "1/2", "3/4"][quarters % 4];
+  return joinWholeAndFraction(whole, fraction);
+}
+
+// 個・本・枚などの数を、きりのよい分数に丸める
+// 例：0.13 → "1/8"、1.5 → "1と1/2"、0.66 → "2/3"
+// 10以上の大きな数は、分数にすると読みにくいので整数にする
+const FRACTIONS = [
+  [0, ""], [1 / 8, "1/8"], [1 / 4, "1/4"], [1 / 3, "1/3"], [1 / 2, "1/2"],
+  [2 / 3, "2/3"], [3 / 4, "3/4"], [1, ""],
+];
+
+function roundCount(value) {
+  if (value >= 10) return String(Math.round(value));
+
+  let whole = Math.floor(value);
+  const rest = value - whole;
+  // 小数の部分に、いちばん近い分数を探す
+  let [nearValue, nearText] = FRACTIONS[0];
+  for (const [v, t] of FRACTIONS) {
+    if (Math.abs(rest - v) < Math.abs(rest - nearValue)) {
+      [nearValue, nearText] = [v, t];
+    }
+  }
+  if (nearValue === 1) whole += 1;
+  // 少しでも使う材料が「0個」と表示されないよう、最小は 1/8 にする
+  if (whole === 0 && nearText === "") return "1/8";
+  return joinWholeAndFraction(whole, nearText);
+}
+
+// 大さじ・小さじの量を、量りやすい表し方にする
+// いったん小さじの量に直してから考える（大さじ1 = 小さじ3）
+//   小さじ1/8 未満 → 「少々」
+//   小さじ3 未満   → 小さじを 1/4 刻み（例：小さじ1と1/2）
+//   小さじ3 以上   → 大さじ＋残りを小さじ1/2 刻み（例：大さじ1と1/2、大さじ1と小さじ1）
+function roundSpoon(teaspoons) {
+  if (teaspoons < 1 / 8) return "少々";
+
+  if (teaspoons < 3) {
+    const quarters = Math.max(1, Math.round(teaspoons * 4)); // 小さじ1/4 が何個分か（最小 1/4）
+    if (quarters === 12) return "大さじ1"; // 四捨五入でちょうど小さじ3になったとき
+    return "小さじ" + quarterText(quarters);
+  }
+
+  const halves = Math.round(teaspoons * 2); // 小さじ1/2 が何個分か
+  const tablespoons = Math.floor(halves / 6); // 大さじ1 = 小さじ1/2 × 6
+  const restHalves = halves - tablespoons * 6;
+  if (restHalves === 0) return `大さじ${tablespoons}`;
+  if (restHalves === 3) return `大さじ${tablespoons}と1/2`; // 残りが小さじ1と1/2 = 大さじ1/2
+  return `大さじ${tablespoons}と小さじ${quarterText(restHalves * 2)}`;
+}
+
+// g・ml などの量を、量に応じた刻みで丸める
+//   10 未満 → 整数、100 未満 → 5 刻み、100 以上 → 10 刻み
+// 丸めて0になるほど少ないときは null を返す（呼び出し元で「少々」にする）
+function roundMetric(value) {
+  const step = value < 10 ? 1 : value < 100 ? 5 : 10;
+  const rounded = Math.round(value / step) * step;
+  return rounded === 0 ? null : String(rounded);
+}
+
+// ===== 分量の読み取りと変換 =====
+
+// 分量を表すパターン（左から順に、先に当てはまったものを使う）
+// 末尾の g は「行の中のすべてを探す」、i は「英字の大文字・小文字を区別しない」という意味
+//   前に付く単位：「大さじ」「小さじ」 → spoon
+//   数字の部分：
+//     1. 帯分数：「1と1/2」  → whole=1, num=1, den=2
+//     2. 分数　：「1/2」     → num=1, den=2
+//     3. 数字　：「2」「1.5」 → plain="2"
+//   後ろに付く単位：「g」「ml」「kg」など → unit
 const QUANTITY_PATTERN =
-  /(?<whole>\d+)\s*と\s*(?<num>\d+)\s*\/\s*(?<den>\d+)|(?<num2>\d+)\s*\/\s*(?<den2>\d+)|(?<plain>\d+(?:\.\d+)?)/g;
+  /(?:(?<spoon>大さじ|小さじ)\s*)?(?:(?<whole>\d+)\s*と\s*(?<num>\d+)\s*\/\s*(?<den>\d+)|(?<num2>\d+)\s*\/\s*(?<den2>\d+)|(?<plain>\d+(?:\.\d+)?))(?<unit>\s*(?:kg|g|グラム|ml|cc|l|ℓ|リットル)(?![a-z]))?/gi;
+
+// 見つかった1つの分量に倍率をかけて、使いやすい量の文字にする
+function scaleQuantity(groups, ratio) {
+  const value = toNumber(groups) * ratio;
+  const unit = (groups.unit ?? "").trim();
+
+  // 大さじ・小さじ：小さじに直して丸める（「大さじ」「小さじ」の文字も作り直す）
+  if (groups.spoon) {
+    const teaspoons = groups.spoon === "大さじ" ? value * 3 : value;
+    return roundSpoon(teaspoons);
+  }
+
+  // g・ml・cc：量に応じた刻みで丸める
+  if (/^(g|グラム|ml|cc)$/i.test(unit)) {
+    const rounded = roundMetric(value);
+    return rounded === null ? "少々" : rounded + unit;
+  }
+
+  // kg・リットル：丸めると量が大きく変わるので、小数のまま
+  if (unit !== "") {
+    return formatNumber(value) + unit;
+  }
+
+  // それ以外（個・本・枚・カップなど）：分数に丸める
+  return roundCount(value);
+}
 
 // 見つかった数字のパターンを、計算できる数値に直す
 // 分母が0のときは計算できないので null を返す
@@ -45,8 +149,8 @@ function toNumber(groups) {
 }
 
 // 1行分の材料を変換する
-// 行の中のすべての分量（数字・分数・帯分数）を「× 倍率」で置き換える
-// 例：「1/4個（300g）」→ 両方の数字を変換する
+// 行の中のすべての分量（数字・分数・帯分数）を「× 倍率」で置き換え、使いやすい量に丸める
+// 例：「1/4個（300g）」→ ×0.5 →「1/8個（150g）」
 // 戻り値：{ text: 表示する文字, note: 変換できなかった理由（変換できたときは null） }
 function scaleLine(line, ratio) {
   const text = toHalfWidth(line);
@@ -66,7 +170,7 @@ function scaleLine(line, ratio) {
   // replace の最後の引数には、見つかった部分の名前付きグループが入る
   const scaled = text.replace(QUANTITY_PATTERN, (...args) => {
     const groups = args[args.length - 1];
-    return formatNumber(toNumber(groups) * ratio);
+    return scaleQuantity(groups, ratio);
   });
   return { text: scaled, note: null };
 }
