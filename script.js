@@ -167,12 +167,69 @@ function scaleLine(line, ratio) {
     return { text: line, note: "分母が0のため、元の分量のままです" };
   }
 
-  // replace の最後の引数には、見つかった部分の名前付きグループが入る
-  const scaled = text.replace(QUANTITY_PATTERN, (...args) => {
-    const groups = args[args.length - 1];
-    return scaleQuantity(groups, ratio);
-  });
+  // 1回目：「2〜3個」のような幅を見つけて、両側の単位をそろえる
+  const items = matches.map((match) => ({ match, groups: { ...match.groups }, suffix: "" }));
+  for (let i = 1; i < items.length; i++) {
+    const start = items[i - 1]; // 幅の前側
+    const end = items[i]; // 幅の後ろ側
+    const between = text.slice(start.match.index + start.match[0].length, end.match.index);
+    if (!RANGE_SEPARATOR.test(between)) continue;
+    end.isRangeEnd = true;
+
+    if (start.groups.spoon) {
+      // 「大さじ1〜2」：後ろ側に前側の大さじ・小さじを引き継ぐ
+      end.groups.spoon ??= start.groups.spoon;
+    } else if (end.groups.unit) {
+      // 「100〜150g」：前側にも g を付けて、同じ丸め方にする（→「50g〜75g」）
+      start.groups.unit ??= end.groups.unit;
+    } else if (!end.groups.spoon) {
+      // 「2〜3個」：後ろ側のすぐ後ろの単位（「個」など）を、前側にも付ける（→「1個〜1と1/2個」）
+      start.suffix = unitWordAfter(text, end.match);
+    }
+  }
+
+  // 2回目：分量を左から順に変換し、間の文字と一緒につなげ直す
+  let scaled = "";
+  let position = 0; // どこまで処理したか
+  let previous = null; // 1つ前の分量の変換結果
+  for (const item of items) {
+    const between = text.slice(position, item.match.index);
+    const result = scaleQuantity(item.groups, ratio);
+
+    if (item.isRangeEnd && result === previous.result) {
+      // 丸めた結果、幅の両側が同じ量になったら1つだけ表示する（例：「少々〜少々」→「少々」）
+      // 前側に付けた単位は、後ろに元の単位が続くので取り除く（「1個〜1個」→「1個」）
+      scaled = scaled.slice(0, scaled.length - previous.suffix.length);
+    } else if (item.isRangeEnd && sameSingleSpoon(previous.result, result)) {
+      // 幅の両側が同じ単位なら、後ろ側の単位を省く（例：「大さじ1〜大さじ2」→「大さじ1〜2」）
+      scaled += between + result.slice(3) + item.suffix;
+    } else {
+      scaled += between + result + item.suffix;
+    }
+    position = item.match.index + item.match[0].length;
+    previous = { result, suffix: item.suffix };
+  }
+  scaled += text.slice(position);
   return { text: scaled, note: null };
+}
+
+// 幅を表す記号（「1〜2」の「〜」など）だけかどうかを判定する
+const RANGE_SEPARATOR = /^\s*[〜～~\-－]\s*$/;
+
+// 分量のすぐ後ろにある単位の言葉（「個」「切れ」「カップ」など）を取り出す
+// かっこ・空白・記号・数字が来たらそこで区切り、長すぎないよう3文字までにする
+function unitWordAfter(text, match) {
+  const after = text.slice(match.index + match[0].length);
+  const word = after.match(/^[^\s\d()（）［］\[\]、,・。〜～~\-－\/]{1,3}/);
+  return word ? word[0] : "";
+}
+
+// 2つの量が、どちらも同じ単位（大さじ／小さじ）1つだけで表されているかを判定する
+// 「大さじ1と小さじ1」のように単位が2つあるものは、省くと分かりにくいので対象外
+function sameSingleSpoon(a, b) {
+  const unit = a.slice(0, 3);
+  const isSingle = (text) => text.startsWith(unit) && !text.slice(3).includes("さじ");
+  return (unit === "大さじ" || unit === "小さじ") && isSingle(a) && isSingle(b);
 }
 
 // 分量だけが書かれた行かどうかを判定する
