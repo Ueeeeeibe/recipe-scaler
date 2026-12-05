@@ -64,6 +64,32 @@ function scaleLine(line, ratio) {
   return { text: scaled, note: null };
 }
 
+// 分量だけが書かれた行かどうかを判定する
+// 数字・計量の単位・「少々」などの言葉で始まる行を「分量の行」とみなす
+const AMOUNT_LINE_PATTERN = /^(\d|各|大さじ|小さじ|カップ|少々|少量|適量|適宜|ひとつまみ|お好み|ひとかけ)/;
+
+function isAmountLine(line) {
+  return AMOUNT_LINE_PATTERN.test(toHalfWidth(line));
+}
+
+// 「材料名の行」の次に「分量の行」が続いていたら、1つの材料としてまとめる
+// レシピサイトからコピーすると「かぼちゃ」「1/4個」のように2行に分かれることがあるため
+// 戻り値：[{ name: 材料名, amount: 分量 }] の配列（まとめなかった行は name が null）
+function joinSplitLines(lines) {
+  const items = [];
+  for (let i = 0; i < lines.length; i++) {
+    const current = lines[i];
+    const next = lines[i + 1];
+    if (!isAmountLine(current) && next !== undefined && isAmountLine(next)) {
+      items.push({ name: current, amount: next });
+      i++; // 次の行（分量）はまとめ済みなので飛ばす
+    } else {
+      items.push({ name: null, amount: current });
+    }
+  }
+  return items;
+}
+
 // 「変換する」ボタンが押されたときの処理
 showButton.addEventListener("click", () => {
   const original = Number(originalInput.value);
@@ -85,12 +111,26 @@ showButton.addEventListener("click", () => {
     .map((line) => line.trim())
     .filter((line) => line !== "");
 
-  // 前回の表示を消してから、変換した行を1行ずつリストに追加する
+  // 前回の表示を消してから、変換した材料を1つずつリストに追加する
   resultList.innerHTML = "";
-  for (const line of lines) {
-    const result = scaleLine(line, ratio);
+  for (const { name, amount } of joinSplitLines(lines)) {
+    const result = scaleLine(amount, ratio); // 材料名の中の数字は変換しないよう、分量だけを変換する
     const item = document.createElement("li");
-    item.textContent = result.text; // textContent を使うと、貼り付けた文字がHTMLとして実行されない
+
+    // textContent を使うと、貼り付けた文字がHTMLとして実行されない
+    if (name !== null) {
+      // 材料名を左、分量を右に並べて表示する
+      const nameSpan = document.createElement("span");
+      nameSpan.className = "name";
+      nameSpan.textContent = name;
+      const amountSpan = document.createElement("span");
+      amountSpan.className = "amount";
+      amountSpan.textContent = result.text;
+      item.classList.add("joined");
+      item.append(nameSpan, amountSpan);
+    } else {
+      item.textContent = result.text;
+    }
 
     // 変換できなかった行には、印と理由を付ける
     if (result.note) {

@@ -81,6 +81,24 @@ button {
   border-bottom: 1px solid #ddd;
 }
 
+/* 材料名と分量をまとめた行：材料名を左、分量を右に並べる */
+#result li.joined {
+  display: flex;
+  flex-wrap: wrap; /* 長すぎるときは折り返す（注意書きも下の行に回る） */
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+#result .amount {
+  font-weight: bold;
+  text-align: right;
+}
+
+/* まとめた行の注意書きは、材料名・分量の下に1行使って表示する */
+#result li.joined .note {
+  flex-basis: 100%;
+}
+
 /* 変換できなかった行：背景色と左の線で目立たせる */
 #result li.unconverted {
   padding-left: 8px;
