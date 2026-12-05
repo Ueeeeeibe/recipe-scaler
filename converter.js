@@ -236,15 +236,45 @@ function isAmountLine(line) {
   return AMOUNT_LINE_PATTERN.test(toHalfWidth(line));
 }
 
-// 「材料名の行」の次に「分量の行」が続いていたら、1つの材料としてまとめる
-// レシピサイトからコピーすると「かぼちゃ」「1/4個」のように2行に分かれることがあるため
-// 戻り値：[{ name: 材料名, amount: 分量 }] の配列（まとめなかった行は name が null）
+// 「卵 2個」のように1行に材料名と分量がある行を、材料名と分量に分ける
+// 分けられないとき（見出し・分量だけの行など）は null を返す
+//   1. 空白（全角も含む）の後ろが「分量の行」と同じ始まり方なら、そこで分ける（例：「卵 2〜3個」）
+//   2. 空白がなければ、最初に数字や「大さじ」などが出てくるところで分ける（例：「卵２個」）
+function splitSingleLine(line) {
+  if (isAmountLine(line)) return null;
+
+  for (const space of line.matchAll(/\s+/g)) {
+    const name = line.slice(0, space.index).trim();
+    const amount = line.slice(space.index + space[0].length);
+    if (name !== "" && isAmountLine(amount)) {
+      return { name, amount };
+    }
+  }
+
+  if (!/\s/.test(line)) {
+    for (let i = 1; i < line.length; i++) {
+      if (isAmountLine(line.slice(i))) {
+        return { name: line.slice(0, i), amount: line.slice(i) };
+      }
+    }
+  }
+  return null;
+}
+
+// 行の並びを、材料名と分量の組にする
+//   ・「材料名の行」の次に「分量の行」が続いていたら、1つの材料としてまとめる
+//     （レシピサイトからコピーすると「かぼちゃ」「1/4個」のように2行に分かれることがあるため）
+//   ・「卵 2個」のように1行に両方あるときは、1行の中で材料名と分量に分ける
+// 戻り値：[{ name: 材料名, amount: 分量 }] の配列（分けられなかった行は name が null）
 function joinSplitLines(lines) {
   const items = [];
   for (let i = 0; i < lines.length; i++) {
     const current = lines[i];
     const next = lines[i + 1];
-    if (!isAmountLine(current) && next !== undefined && isAmountLine(next)) {
+    const single = splitSingleLine(current);
+    if (single) {
+      items.push(single);
+    } else if (!isAmountLine(current) && next !== undefined && isAmountLine(next)) {
       items.push({ name: current, amount: next });
       i++; // 次の行（分量）はまとめ済みなので飛ばす
     } else {
